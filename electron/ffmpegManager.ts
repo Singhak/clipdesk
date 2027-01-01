@@ -156,9 +156,13 @@ export class FFmpegManager {
       }
 
       if (audioFilter) {
-        args.push('-af', audioFilter);
+        args.push('-af', audioFilter, '-c:a', 'aac', '-b:a', '192k');
+      } else if (copy && /\.mp4$/i.test(inputPath)) {
+        // Already H.264/MP4 with no audio filter requested: copy the audio stream directly
+        args.push('-c:a', 'copy');
+      } else {
+        args.push('-c:a', 'aac', '-b:a', '192k');
       }
-      args.push('-c:a', 'aac', '-b:a', '192k');
     } else {
       args.push('-an');
     }

@@ -181,7 +181,7 @@ async function capture(res: Extract<StreamIdResponse, { ok: true }>): Promise<vo
   // Chrome's legacy constraint syntax is the only way to open an extension capture stream id
   const constraints = {
     audio: res.canRequestAudio ? { mandatory: mandatory(kind) } : false,
-    video: { mandatory: { ...mandatory(kind), maxWidth: 3840, maxHeight: 2160, maxFrameRate: FPS } }
+    video: { mandatory: { ...mandatory(kind), maxWidth: 2560, maxHeight: 1440, maxFrameRate: FPS } }
   } as unknown as MediaStreamConstraints;
   screenStream = await navigator.mediaDevices.getUserMedia(constraints);
 
@@ -323,6 +323,7 @@ async function main(): Promise<void> {
     }
   }
   webcamConfig.background = config.cameraBackground ?? 'none';
+  webcamConfig.smartBubble = config.smartBubble ?? true;
   if (config.camera) webcamConfig.enabled = await startCamera();
 
   // Mic first: if the two can't be mixed, keep the voice-over
@@ -340,7 +341,7 @@ async function main(): Promise<void> {
     layoutMode: config.layout as LayoutMode,
     focus: fixedArea ? config.focus ?? DEFAULT_FOCUS : null,
     smartFeatures: {
-      followMouse: wide || (config.followMouse ?? true),
+      followMouse: wide ? !!config.wideFollow : (config.followMouse ?? true),
       zoomOnClick: wide ? !!config.wideZoom : config.zoomOnClick ?? true,
       cursorHighlight: wide ? !!config.wideMouseFx : config.mouseFx ?? true,
       blurSideAreas: true,

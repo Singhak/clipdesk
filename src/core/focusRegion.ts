@@ -11,8 +11,16 @@ export const MAX_FOCUS_ZOOM = 3;
 
 /** Normalized (0..1) size of the 9:16 crop within a source of the given pixel size. */
 export const focusSize = (zoom: number, srcW: number, srcH: number) => {
-  const h = 1 / zoom;
-  return { w: (h * srcH * 9) / 16 / srcW, h };
+  const safeW = Math.max(1, srcW);
+  const safeH = Math.max(1, srcH);
+  let h = 1 / Math.max(MIN_FOCUS_ZOOM, zoom);
+  let w = (h * safeH * 9) / 16 / safeW;
+  // Narrow / portrait sources: cap width at 100% so the crop never exceeds the frame
+  if (w > 1) {
+    h = h / w;
+    w = 1;
+  }
+  return { w, h };
 };
 
 /** Keeps the crop inside the source and the zoom inside its range. */

@@ -21,6 +21,8 @@ export interface DesktopConfig {
   systemAudio: boolean;
   zoomIntensity?: 'subtle' | 'deep' | 'ultra';
   noiseCancellation?: NoiseSuppressionMode;
+  /** 16:9 only: gently zoom (1.25×) and pan with the mouse; off records the full 100% screen */
+  wideFollow?: boolean;
   /** 16:9 only: zoom in on clicks (reels always do) */
   wideZoom?: boolean;
   /** 16:9 only: cursor highlight and click ripples */
@@ -29,6 +31,8 @@ export interface DesktopConfig {
   cameraBackground?: CameraBackgroundId;
   /** Where the camera bubble starts, one of nine spots (default bottom left); it can still be dragged */
   cameraPosition?: CameraPresetId;
+  /** Auto-adjust camera bubble position and size based on cursor & screen content (both 16:9 and 9:16) */
+  smartBubble?: boolean;
   /** Vertical layouts: the view follows the mouse (default on) */
   followMouse?: boolean;
   /** Vertical layouts: zoom in where you click (default on) */
@@ -57,8 +61,10 @@ export const DEFAULT_DESKTOP_CONFIG: DesktopConfig = {
   systemAudio: false,
   zoomIntensity: 'deep',
   noiseCancellation: 'studio',
+  wideFollow: false,
   wideZoom: false,
   wideMouseFx: true,
+  smartBubble: true,
   ...FOLLOW_DEFAULTS
 };
 
@@ -82,6 +88,10 @@ export interface RecState {
   runningSince: number | null;
   countdownEndsAt?: number;
   camera: boolean;
+  /** True while microphone is muted mid-recording */
+  muted?: boolean;
+  /** True while desktop drawing/pen overlay is active */
+  drawing?: boolean;
   /** 'ready' wait: the fixed area is picked on a live view before Start */
   areaPick?: boolean;
   /** False when cursor follow can't work for the chosen source (window capture) */
@@ -113,7 +123,7 @@ export const IDLE_STATE: RecState = {
   clickTracking: false
 };
 
-export type ControlAction = 'start' | 'togglePause' | 'pause' | 'resume' | 'stop' | 'cancel' | 'toggleCamera';
+export type ControlAction = 'start' | 'togglePause' | 'pause' | 'resume' | 'stop' | 'cancel' | 'toggleCamera' | 'toggleMute' | 'toggleDraw';
 
 /** Pointer position normalized to the captured screen (0..1) */
 export interface PointerSample {

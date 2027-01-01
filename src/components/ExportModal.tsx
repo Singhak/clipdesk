@@ -429,7 +429,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
           )}
 
           {/* Cut editor: remove any part of the take, with undo */}
-          <CutEditor video={previewVideo} duration={sourceDuration} onChange={handleCutsChange} />
+          <CutEditor video={previewVideo} duration={sourceDuration} onChange={handleCutsChange} captions={captionSegments} />
 
           {/* Dynamic AI Captions Generator */}
           <CaptionsGenerator

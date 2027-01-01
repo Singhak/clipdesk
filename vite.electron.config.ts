@@ -25,7 +25,7 @@ export default defineConfig({
     target: 'chrome130',
     rollupOptions: {
       input: Object.fromEntries(
-        ['launcher', 'recorder', 'controls', 'countdown', 'result', 'camera'].map((p) => [p, resolve(__dirname, `electron/${p}.html`)])
+        ['launcher', 'recorder', 'controls', 'countdown', 'result', 'camera', 'draw'].map((p) => [p, resolve(__dirname, `electron/${p}.html`)])
       )
     }
   }

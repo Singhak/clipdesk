@@ -168,6 +168,8 @@ export class LayoutAgent {
     LayoutAgent.layers.clear();
     LayoutAgent.backdropCache = new WeakMap();
     LayoutAgent.fallbackBackdrop = null;
+    LayoutAgent.webcamChromeCache.clear();
+    LayoutAgent.cursorSprite = null;
   }
 
   private static makeCanvas(width: number, height: number): HTMLCanvasElement | OffscreenCanvas | null {
@@ -318,7 +320,7 @@ export class LayoutAgent {
       }
       ctx.save();
       ctx.imageSmoothingEnabled = true;
-      ctx.imageSmoothingQuality = 'high';
+      ctx.imageSmoothingQuality = 'medium';
       ctx.drawImage(entry.canvas, 0, 0, canvasWidth, canvasHeight);
       ctx.restore();
     } else {
@@ -420,22 +422,6 @@ export class LayoutAgent {
   private static renderBrandCanvas(o: RenderContext): void {
     const { ctx, canvasWidth, canvasHeight, source, sourceWidth, sourceHeight, brandTitle, creatorHandle } = o;
 
-    // Dark sleek background
-    ctx.fillStyle = '#0a0d14';
-    ctx.fillRect(0, 0, canvasWidth, canvasHeight);
-
-    // Header brand banner
-    ctx.save();
-    ctx.font = 'bold 20px Outfit, sans-serif';
-    ctx.fillStyle = '#f8fafc';
-    ctx.textAlign = 'center';
-    ctx.fillText(brandTitle || 'Quick Dev Tip', canvasWidth / 2, 70);
-
-    ctx.font = '13px Outfit, sans-serif';
-    ctx.fillStyle = '#94a3b8';
-    ctx.fillText(creatorHandle || '@clipdesk_creator', canvasWidth / 2, 95);
-    ctx.restore();
-
     // Centered video preserving native aspect ratio
     const margin = 16;
     const { targetX, targetY, targetW, targetH } = LayoutAgent.calculateCardBounds(
@@ -445,24 +431,47 @@ export class LayoutAgent {
       sourceHeight,
       margin
     );
+    const radius = 14;
+    const title = brandTitle || 'Quick Dev Tip';
+    const handle = creatorHandle || '@clipdesk_creator';
+
+    // Background, header, footer and card drop shadow never change between frames: cache them
+    const brandKey = `brand-canvas:${targetW}x${targetH}:${title}:${handle}`;
+    LayoutAgent.drawCachedLayer(ctx, brandKey, canvasWidth, canvasHeight, (g) => {
+      g.fillStyle = '#0a0d14';
+      g.fillRect(0, 0, canvasWidth, canvasHeight);
+
+      g.save();
+      g.font = 'bold 20px Outfit, sans-serif';
+      g.fillStyle = '#f8fafc';
+      g.textAlign = 'center';
+      g.fillText(title, canvasWidth / 2, 70);
+
+      g.font = '13px Outfit, sans-serif';
+      g.fillStyle = '#94a3b8';
+      g.fillText(handle, canvasWidth / 2, 95);
+      g.restore();
+
+      g.save();
+      g.shadowColor = 'rgba(0,0,0,0.7)';
+      g.shadowBlur = 20;
+      LayoutAgent.drawRoundedRect(g, targetX, targetY, targetW, targetH, radius);
+      g.fillStyle = '#000';
+      g.fill();
+      g.restore();
+
+      g.save();
+      g.font = '500 12px JetBrains Mono, monospace';
+      g.fillStyle = 'rgba(255, 255, 255, 0.5)';
+      g.textAlign = 'center';
+      g.fillText('⚡ Follow for daily tutorials', canvasWidth / 2, canvasHeight - 60);
+      g.restore();
+    });
 
     ctx.save();
-    ctx.shadowColor = 'rgba(0,0,0,0.7)';
-    ctx.shadowBlur = 20;
-    const radius = 14;
     LayoutAgent.drawRoundedRect(ctx, targetX, targetY, targetW, targetH, radius);
-    ctx.fillStyle = '#000';
-    ctx.fill();
     ctx.clip();
     ctx.drawImage(source, 0, 0, sourceWidth, sourceHeight, targetX, targetY, targetW, targetH);
-    ctx.restore();
-
-    // Footer tag
-    ctx.save();
-    ctx.font = '500 12px JetBrains Mono, monospace';
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.5)';
-    ctx.textAlign = 'center';
-    ctx.fillText('⚡ Follow for daily tutorials', canvasWidth / 2, canvasHeight - 60);
     ctx.restore();
   }
 
@@ -479,14 +488,18 @@ export class LayoutAgent {
       const opacity = Math.max(0, 1 - progress);
 
       const { x: screenX, y: screenY } = LayoutAgent.toCanvas(o, halo.x, halo.y);
+      const lineWidth = Math.max(2, 3.5 * (1 - progress * 0.5));
 
+      // Layered strokes mimic shadowBlur glow at a fraction of the Canvas2D cost
       ctx.save();
-      ctx.shadowColor = `rgba(99, 102, 241, ${opacity * 0.7})`;
-      ctx.shadowBlur = 10;
       ctx.beginPath();
       ctx.arc(screenX, screenY, currentRadius, 0, Math.PI * 2);
+      ctx.strokeStyle = `rgba(99, 102, 241, ${opacity * 0.28})`;
+      ctx.lineWidth = lineWidth + 8;
+      ctx.stroke();
+
       ctx.strokeStyle = `rgba(129, 140, 248, ${opacity * 0.95})`;
-      ctx.lineWidth = Math.max(2, 3.5 * (1 - progress * 0.5));
+      ctx.lineWidth = lineWidth;
       ctx.stroke();
 
       ctx.beginPath();
@@ -497,21 +510,47 @@ export class LayoutAgent {
     }
   }
 
+  private static cursorSprite: HTMLCanvasElement | OffscreenCanvas | null = null;
+
+  private static getCursorSprite(): HTMLCanvasElement | OffscreenCanvas | null {
+    if (LayoutAgent.cursorSprite) return LayoutAgent.cursorSprite;
+    const size = 36;
+    const half = size / 2;
+    const made = LayoutAgent.makeCanvas(size, size);
+    if (!made) return null;
+    const g = made.getContext('2d') as CanvasRenderingContext2D;
+    g.shadowColor = 'rgba(99, 102, 241, 0.8)';
+    g.shadowBlur = 10;
+    g.beginPath();
+    g.arc(half, half, 6, 0, Math.PI * 2);
+    g.fillStyle = '#6366f1';
+    g.fill();
+    g.shadowBlur = 0;
+    g.beginPath();
+    g.arc(half, half, 3, 0, Math.PI * 2);
+    g.fillStyle = '#ffffff';
+    g.fill();
+    LayoutAgent.cursorSprite = made;
+    return made;
+  }
+
   private static renderCursor(o: RenderContext): void {
     const { ctx, canvasWidth, canvasHeight, mousePos } = o;
     const { x: cx, y: cy } = LayoutAgent.toCanvas(o, mousePos.x, mousePos.y);
 
     if (cx < 0 || cx > canvasWidth || cy < 0 || cy > canvasHeight) return;
 
-    // Glowing cursor dot
+    const sprite = LayoutAgent.getCursorSprite();
+    if (sprite) {
+      ctx.drawImage(sprite, cx - sprite.width / 2, cy - sprite.height / 2);
+      return;
+    }
+
     ctx.save();
-    ctx.shadowColor = 'rgba(99, 102, 241, 0.8)';
-    ctx.shadowBlur = 10;
     ctx.beginPath();
     ctx.arc(cx, cy, 6, 0, Math.PI * 2);
     ctx.fillStyle = '#6366f1';
     ctx.fill();
-
     ctx.beginPath();
     ctx.arc(cx, cy, 3, 0, Math.PI * 2);
     ctx.fillStyle = '#ffffff';
@@ -584,7 +623,7 @@ export class LayoutAgent {
     // Bubble size is relative to the short edge of a vertical frame, or 67% of the height in widescreen
     const base = canvasWidth > canvasHeight ? canvasHeight * 0.67 : canvasWidth;
     const radius = Math.round(base * radiusRatio * Math.min(1.6, Math.max(0.6, webcamConfig.scale ?? 1)));
-    const margin = radius + Math.max(10, Math.round(base * 0.025));
+    const margin = radius + Math.max(8, Math.round(base * 0.012));
 
     let cx = webcamConfig.position.x * canvasWidth;
     let cy = webcamConfig.position.y * canvasHeight;
@@ -593,6 +632,104 @@ export class LayoutAgent {
     cy = Math.max(margin, Math.min(canvasHeight - margin, cy));
 
     return { cx, cy, radius };
+  }
+
+  private static webcamChromeCache = new Map<string, { back: HTMLCanvasElement | OffscreenCanvas; front: HTMLCanvasElement | OffscreenCanvas; pad: number }>();
+
+  private static getWebcamChrome(
+    radius: number,
+    square: boolean,
+    canvasWidth: number
+  ): { back: HTMLCanvasElement | OffscreenCanvas; front: HTMLCanvasElement | OffscreenCanvas; pad: number } | null {
+    const strokeW = Math.max(3, Math.round(canvasWidth * 0.007));
+    const key = `${radius}:${square ? 1 : 0}:${strokeW}`;
+    const existing = LayoutAgent.webcamChromeCache.get(key);
+    if (existing) return existing;
+
+    const badgeW = Math.round(radius * 0.9);
+    const badgeH = Math.max(16, Math.round(radius * 0.22));
+    const pad = Math.ceil(Math.max(radius * 0.6, 24, badgeH));
+    const size = Math.ceil((radius + pad) * 2);
+    const c = size / 2;
+
+    const back = LayoutAgent.makeCanvas(size, size);
+    const front = LayoutAgent.makeCanvas(size, size);
+    if (!back || !front) return null;
+
+    const shapePath = (g: CanvasRenderingContext2D, r: number) => {
+      if (square) LayoutAgent.drawRoundedRect(g, c - r, c - r, r * 2, r * 2, r * 0.22);
+      else {
+        g.beginPath();
+        g.arc(c, c, r, 0, Math.PI * 2);
+      }
+    };
+
+    // Back layer: soft drop shadow + dark backing circle
+    const bg = back.getContext('2d') as CanvasRenderingContext2D;
+    bg.shadowColor = 'rgba(0, 0, 0, 0.7)';
+    bg.shadowBlur = Math.round(radius * 0.4);
+    bg.shadowOffsetY = Math.round(radius * 0.15);
+    shapePath(bg, radius);
+    bg.fillStyle = '#070a14';
+    bg.fill();
+
+    // Front layer: vignette + neon glow ring + LIVE CAM badge
+    const fg = front.getContext('2d') as CanvasRenderingContext2D;
+    fg.save();
+    shapePath(fg, radius - 1);
+    fg.clip();
+    const innerVignette = fg.createRadialGradient(c, c, radius * 0.75, c, c, radius);
+    innerVignette.addColorStop(0, 'rgba(0, 0, 0, 0)');
+    innerVignette.addColorStop(1, 'rgba(0, 0, 0, 0.4)');
+    fg.fillStyle = innerVignette;
+    fg.fillRect(c - radius, c - radius, radius * 2, radius * 2);
+    fg.restore();
+
+    fg.save();
+    shapePath(fg, radius);
+    const ringGrad = fg.createLinearGradient(c - radius, c - radius, c + radius, c + radius);
+    ringGrad.addColorStop(0, '#6366f1');
+    ringGrad.addColorStop(0.5, '#ec4899');
+    ringGrad.addColorStop(1, '#06b6d4');
+    fg.strokeStyle = ringGrad;
+    fg.lineWidth = strokeW;
+    fg.shadowColor = 'rgba(99, 102, 241, 0.45)';
+    fg.shadowBlur = 12;
+    fg.stroke();
+    fg.restore();
+
+    const badgeX = c - badgeW / 2;
+    const badgeY = c + radius - badgeH * 0.55;
+    fg.save();
+    fg.fillStyle = 'rgba(7, 10, 20, 0.9)';
+    fg.shadowColor = 'rgba(0, 0, 0, 0.5)';
+    fg.shadowBlur = 8;
+    LayoutAgent.drawRoundedRect(fg, badgeX, badgeY, badgeW, badgeH, badgeH / 2);
+    fg.fill();
+    fg.shadowBlur = 0;
+    fg.strokeStyle = 'rgba(255, 255, 255, 0.25)';
+    fg.lineWidth = 1;
+    fg.stroke();
+
+    fg.fillStyle = '#10b981';
+    fg.beginPath();
+    fg.arc(badgeX + badgeH * 0.65, badgeY + badgeH / 2, Math.max(2.5, badgeH * 0.18), 0, Math.PI * 2);
+    fg.fill();
+
+    fg.fillStyle = '#f8fafc';
+    fg.font = `800 ${Math.max(9, Math.round(badgeH * 0.52))}px Outfit, sans-serif`;
+    fg.textAlign = 'center';
+    fg.textBaseline = 'middle';
+    fg.fillText('LIVE CAM', c + badgeH * 0.25, badgeY + badgeH / 2);
+    fg.restore();
+
+    const entry = { back, front, pad };
+    if (LayoutAgent.webcamChromeCache.size >= 8) {
+      const oldest = LayoutAgent.webcamChromeCache.keys().next().value;
+      if (oldest !== undefined) LayoutAgent.webcamChromeCache.delete(oldest);
+    }
+    LayoutAgent.webcamChromeCache.set(key, entry);
+    return entry;
   }
 
   private static renderWebcamBubble(o: RenderContext): void {
@@ -609,24 +746,27 @@ export class LayoutAgent {
       }
     };
 
+    const chrome = LayoutAgent.getWebcamChrome(radius, square, canvasWidth);
+    const drawOffset = chrome ? radius + chrome.pad : 0;
+
     ctx.save();
 
-    // 1. Soft Drop Shadow
-    ctx.save();
-    ctx.shadowColor = 'rgba(0, 0, 0, 0.7)';
-    ctx.shadowBlur = Math.round(radius * 0.4);
-    ctx.shadowOffsetY = Math.round(radius * 0.15);
-    shapePath(radius);
-    ctx.fillStyle = '#070a14';
-    ctx.fill();
-    ctx.restore();
+    // 1. Cached soft drop shadow
+    if (chrome) {
+      ctx.drawImage(chrome.back, cx - drawOffset, cy - drawOffset);
+    } else {
+      ctx.save();
+      shapePath(radius);
+      ctx.fillStyle = '#070a14';
+      ctx.fill();
+      ctx.restore();
+    }
 
-    // 2. Circular Clipped Webcam Feed
+    // 2. Clipped Webcam Feed
     ctx.save();
     shapePath(radius - 1);
     ctx.clip();
 
-    // Determine native source dimensions
     const srcW = o.webcamWidth || 640;
     const srcH = o.webcamHeight || 480;
     const cropDim = Math.min(srcW, srcH);
@@ -638,73 +778,15 @@ export class LayoutAgent {
     if (webcamConfig.mirror !== false) {
       ctx.scale(-1, 1);
     }
-    ctx.drawImage(
-      webcamSource,
-      sx,
-      sy,
-      cropDim,
-      cropDim,
-      -radius,
-      -radius,
-      radius * 2,
-      radius * 2
-    );
+    ctx.drawImage(webcamSource, sx, sy, cropDim, cropDim, -radius, -radius, radius * 2, radius * 2);
+    ctx.restore();
     ctx.restore();
 
-    // Subtle edge vignette
-    const innerVignette = ctx.createRadialGradient(cx, cy, radius * 0.75, cx, cy, radius);
-    innerVignette.addColorStop(0, 'rgba(0, 0, 0, 0)');
-    innerVignette.addColorStop(1, 'rgba(0, 0, 0, 0.4)');
-    ctx.fillStyle = innerVignette;
-    ctx.fillRect(cx - radius, cy - radius, radius * 2, radius * 2);
+    // 3. Cached vignette + neon glow ring + LIVE CAM badge
+    if (chrome) {
+      ctx.drawImage(chrome.front, cx - drawOffset, cy - drawOffset);
+    }
 
-    ctx.restore(); // End Circular Clip
-
-    // 3. Neon / Studio Glow Ring
-    ctx.save();
-    shapePath(radius);
-    const ringGrad = ctx.createLinearGradient(cx - radius, cy - radius, cx + radius, cy + radius);
-    ringGrad.addColorStop(0, '#6366f1');
-    ringGrad.addColorStop(0.5, '#ec4899');
-    ringGrad.addColorStop(1, '#06b6d4');
-    ctx.strokeStyle = ringGrad;
-    ctx.lineWidth = Math.max(3, Math.round(canvasWidth * 0.007));
-    ctx.shadowColor = 'rgba(99, 102, 241, 0.45)';
-    ctx.shadowBlur = 12;
-    ctx.stroke();
-    ctx.restore();
-
-    // 4. Studio Live Badge Tag at bottom of circle
-    const badgeW = Math.round(radius * 0.9);
-    const badgeH = Math.max(16, Math.round(radius * 0.22));
-    const badgeX = cx - badgeW / 2;
-    const badgeY = cy + radius - badgeH * 0.55;
-
-    ctx.save();
-    ctx.fillStyle = 'rgba(7, 10, 20, 0.9)';
-    ctx.shadowColor = 'rgba(0, 0, 0, 0.5)';
-    ctx.shadowBlur = 8;
-    LayoutAgent.drawRoundedRect(ctx, badgeX, badgeY, badgeW, badgeH, badgeH / 2);
-    ctx.fill();
-
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.25)';
-    ctx.lineWidth = 1;
-    ctx.stroke();
-
-    // Green glowing dot
-    ctx.fillStyle = '#10b981';
-    ctx.beginPath();
-    ctx.arc(badgeX + badgeH * 0.65, badgeY + badgeH / 2, Math.max(2.5, badgeH * 0.18), 0, Math.PI * 2);
-    ctx.fill();
-
-    // Text
-    ctx.fillStyle = '#f8fafc';
-    ctx.font = `800 ${Math.max(9, Math.round(badgeH * 0.52))}px Outfit, sans-serif`;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText('LIVE CAM', cx + badgeH * 0.25, badgeY + badgeH / 2);
-
-    ctx.restore();
     ctx.restore();
   }
 

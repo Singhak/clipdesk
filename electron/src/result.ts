@@ -18,6 +18,7 @@ import {
 } from '../../src/core/captionEngine';
 import { formatTime } from '../shared';
 import { CutTimeline } from '../../src/components/cutTimeline';
+import { suggestAutoCuts } from '../../src/core/autoTrim';
 import { cutsFromKept, remapCaptions, type TimeRange } from '../../src/core/cutList';
 
 const reel = window.reel;
@@ -82,7 +83,15 @@ async function main(): Promise<void> {
   // The editor always shows the untouched take (main streams the source even after an edit was saved)
   video.src = mediaUrl;
   /** Loads the whole take into memory: only for transcription, which decodes all of its audio anyway */
-  const loadTakeBlob = async (): Promise<Blob> => (await fetch(mediaUrl)).blob();
+  const loadTakeBlob = async (): Promise<Blob> => {
+    try {
+      const res = await fetch(mediaUrl);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      return await res.blob();
+    } catch (err) {
+      throw new Error(`Could not read the recording (${err instanceof Error ? err.message : String(err)}) from ${mediaUrl}`);
+    }
+  };
   const probed = (await probeDuration(video)) ?? meta.timerMs / 1000;
   const totalDuration = probed > 0 ? probed : 1;
   const lengthOf = (ranges: TimeRange[]) => ranges.reduce((n, r) => n + r.endSec - r.startSec, 0);
@@ -199,6 +208,31 @@ async function main(): Promise<void> {
     notify: showToast
   });
   timeline.setDuration(totalDuration, meta.kept ? cutsFromKept(meta.kept, totalDuration) : []);
+
+  // Auto-trim: cuts filler words and long pauses found in the captions; one undo step.
+  // The result is shown beside the button, since the toast sits at the top of the window.
+  const autoTrimNote = $('auto-trim-note');
+  let autoTrimTimer = 0;
+  const noteAutoTrim = (msg: string) => {
+    autoTrimNote.textContent = msg;
+    window.clearTimeout(autoTrimTimer);
+    autoTrimTimer = window.setTimeout(() => (autoTrimNote.textContent = ''), 8000);
+  };
+  $('auto-trim').addEventListener('click', () => {
+    if (segments.length === 0) {
+      noteAutoTrim('Create captions from speech first; auto-trim uses their word timings.');
+      return;
+    }
+    const cuts = suggestAutoCuts(segments, totalDuration);
+    const removed = timeline.addCuts(cuts);
+    noteAutoTrim(
+      removed > 0
+        ? `Removed ${formatSubSec(removed)} of ums and pauses. Ctrl+Z undoes.`
+        : cuts.length === 0
+          ? 'No ums or long pauses found in the captions.'
+          : 'Those parts are already cut.'
+    );
+  });
 
   async function saveCuts(): Promise<void> {
     const kept = timeline.keptRanges;
@@ -487,9 +521,10 @@ async function main(): Promise<void> {
       showToast(`✓ Transcribed ${result.length} caption lines`);
     } catch (err) {
       console.error('Transcription failed:', err);
-      console.error('Transcription failed:', err);
+      const detail = err instanceof Error ? err.message : String(err);
       transcribeStatus.textContent =
-        "Couldn't create captions from speech. The first run needs an internet connection to download the speech model. Check your connection and try again.";
+        "Couldn't create captions from speech. The first run needs an internet connection to download the speech model. Check your connection and try again." +
+        (detail ? ` (Details: ${detail.slice(0, 200)})` : '');
     } finally {
       btnTranscribe.disabled = false;
     }

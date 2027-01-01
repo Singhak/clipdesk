@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'" />
+    <title>ClipDesk draw</title>
+  </head>
+  <body class="overlay">
+    <canvas id="draw-canvas" class="fixed inset-0 w-screen h-screen block"></canvas>
+    <div
+      id="draw-toolbar"
+      hidden
+      class="fixed top-4 left-1/2 -translate-x-1/2 flex items-center gap-2 px-3 py-1.5 rounded-full bg-[#0a0d16]/95 border border-indigo-500/80 text-white shadow-[0_8px_24px_rgba(0,0,0,0.5)] select-none"
+    >
+      <span class="text-[11px] font-bold uppercase tracking-wider text-indigo-300 pr-1">Pen</span>
+      <button type="button" data-color="#f43f5e" aria-label="Red ink" title="Red ink" class="ink-btn w-5 h-5 rounded-full bg-rose-500 ring-2 ring-white cursor-pointer"></button>
+      <button type="button" data-color="#facc15" aria-label="Yellow ink" title="Yellow ink" class="ink-btn w-5 h-5 rounded-full bg-yellow-400 cursor-pointer"></button>
+      <button type="button" data-color="#38bdf8" aria-label="Cyan ink" title="Cyan ink" class="ink-btn w-5 h-5 rounded-full bg-sky-400 cursor-pointer"></button>
+      <span class="w-px h-4 bg-white/15"></span>
+      <button type="button" id="btn-fade" title="Auto-fade ink after 4 seconds" class="px-2 py-1 rounded-full text-[11px] font-bold bg-white/10 hover:bg-white/20 cursor-pointer">
+        Fade: Off
+      </button>
+      <button type="button" id="btn-undo" title="Undo last stroke (Ctrl+Z)" class="px-2 py-1 rounded-full text-[11px] font-bold bg-white/10 hover:bg-white/20 cursor-pointer">
+        Undo
+      </button>
+      <button type="button" id="btn-clear" title="Clear all ink (C)" class="px-2 py-1 rounded-full text-[11px] font-bold bg-white/10 hover:bg-white/20 cursor-pointer">
+        Clear
+      </button>
+      <button type="button" id="btn-done" title="Exit pen mode (Esc or Alt+Shift+D)" class="px-2.5 py-1 rounded-full text-[11px] font-extrabold bg-indigo-600 hover:bg-indigo-500 cursor-pointer">
+        Done
+      </button>
+    </div>
+    <script type="module" src="./src/draw.ts"></script>
+  </body>
+</html>

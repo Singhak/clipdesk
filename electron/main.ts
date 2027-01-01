@@ -20,8 +20,9 @@ import { spawn, execFile, ChildProcess } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import os from 'node:os';
 import path from 'node:path';
-import { pathToFileURL } from 'node:url';
 import fs from 'node:fs/promises';
+import { createReadStream } from 'node:fs';
+import { Readable } from 'node:stream';
 import {
   ControlAction,
   DEFAULT_DESKTOP_CONFIG,
@@ -88,7 +89,7 @@ const RENDERER_DIR = path.join(__dirname, 'renderer');
 const PRELOAD = path.join(__dirname, 'preload.cjs');
 const ICON = path.join(__dirname, 'renderer', 'icons', process.platform === 'win32' ? 'icon-32.png' : 'icon-16.png');
 const POINTER_INTERVAL_MS = 33;
-const BAR_SIZE = { width: 440, height: 60 };
+const BAR_SIZE = { width: 510, height: 60 };
 const BAR_COLLAPSED = { width: 150, height: 60 };
 
 let launcher: BrowserWindow | null = null;
@@ -97,7 +98,10 @@ let controls: BrowserWindow | null = null;
 let countdown: BrowserWindow | null = null;
 let guide: BrowserWindow | null = null;
 let cameraBubble: BrowserWindow | null = null;
+let drawOverlay: BrowserWindow | null = null;
 let tray: Tray | null = null;
+let previewEnabled = false;
+let lastTrayKey = '';
 
 const CAMERA_SIZES = {
   small: 140,
@@ -261,9 +265,9 @@ function showCameraBubble(): void {
   }
   const size = CAMERA_SIZES[currentCameraSizeKey];
   const area = targetDisplay().workArea;
-  // Bottom-left by default, with generous padding above taskbar; otherwise the spot picked in the launcher
+  // Bottom-left by default, snugly inside the extreme corner; otherwise the spot picked in the launcher
   const preset = config.cameraPosition ? CAMERA_PRESETS.find((p) => p.id === config.cameraPosition) : undefined;
-  const pad = 36;
+  const pad = 16;
   const x = preset
     ? Math.round(Math.max(area.x + pad, Math.min(area.x + area.width - size - pad, area.x + preset.pos.x * area.width - size / 2)))
     : Math.round(area.x + pad);
@@ -286,6 +290,53 @@ function hideCameraBubble(): void {
   if (cameraBubble && !cameraBubble.isDestroyed() && cameraBubble.isVisible()) {
     cameraBubble.hide();
   }
+}
+
+/**
+ * Full-screen transparent drawing overlay. Deliberately NOT content-protected so pen strokes
+ * naturally appear in the recorded video with zero compositor cost. Click-through when inactive.
+ */
+function ensureDrawOverlay(): BrowserWindow {
+  if (drawOverlay && !drawOverlay.isDestroyed()) return drawOverlay;
+  const d = targetDisplay().bounds;
+  drawOverlay = new BrowserWindow({
+    x: d.x,
+    y: d.y,
+    width: d.width,
+    height: d.height,
+    frame: false,
+    transparent: true,
+    resizable: false,
+    minimizable: false,
+    maximizable: false,
+    fullscreenable: false,
+    skipTaskbar: true,
+    hasShadow: false,
+    show: false,
+    alwaysOnTop: true,
+    backgroundColor: '#00000000',
+    webPreferences: baseWebPreferences()
+  });
+  drawOverlay.setAlwaysOnTop(true, 'screen-saver');
+  drawOverlay.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+  drawOverlay.setIgnoreMouseEvents(true);
+  drawOverlay.once('ready-to-show', () => drawOverlay?.showInactive());
+  void drawOverlay.loadFile(pageUrl('draw.html'));
+  drawOverlay.on('closed', () => (drawOverlay = null));
+  return drawOverlay;
+}
+
+function setDrawActive(active: boolean): void {
+  if (active) {
+    const win = ensureDrawOverlay();
+    win.setIgnoreMouseEvents(false);
+    win.show();
+    win.focus();
+  } else if (drawOverlay && !drawOverlay.isDestroyed()) {
+    drawOverlay.setIgnoreMouseEvents(true);
+    drawOverlay.blur();
+  }
+  setState({ drawing: active });
 }
 
 function closeWindow(win: BrowserWindow | null): void {
@@ -362,11 +413,13 @@ function onStatusChange(prev: RecState['status']): void {
     globalShortcut.unregister('Escape');
   }
   if (s === 'idle') {
+    previewEnabled = false;
     stopTracking();
     globalShortcut.unregisterAll();
     closeWindow(controls);
     closeWindow(countdown);
     closeWindow(cameraBubble);
+    closeWindow(drawOverlay);
     closeWindow(guide);
     if (recorder && !recorder.isDestroyed()) recorder.destroy();
     recorder = null;
@@ -377,6 +430,10 @@ function onStatusChange(prev: RecState['status']): void {
 }
 
 function sendControl(action: ControlAction): void {
+  if (action === 'toggleDraw') {
+    setDrawActive(!state.drawing);
+    return;
+  }
   if (!recorder || recorder.isDestroyed()) {
     if (isActive(state)) setState({ ...IDLE_STATE });
     return;
@@ -459,15 +516,56 @@ async function startRecording(next: DesktopConfig): Promise<void> {
 // Recordings are streamed to the result window over clipdesk-media://rec/<id> (with Range support for
 // seeking) instead of being read into memory and sent over IPC, which breaks down on multi-GB takes.
 const MEDIA_SCHEME = 'clipdesk-media';
-protocol.registerSchemesAsPrivileged([{ scheme: MEDIA_SCHEME, privileges: { standard: true, stream: true, supportFetchAPI: true, secure: true } }]);
+protocol.registerSchemesAsPrivileged([{ scheme: MEDIA_SCHEME, privileges: { standard: true, stream: true, supportFetchAPI: true, secure: true, corsEnabled: true } }]);
+
+/**
+ * Serves a file with HTTP Range support. net.fetch on a file:// URL ignores Range and answers 200
+ * with the whole file, which leaves <video> unable to seek (it snaps back to the start).
+ * Pages load from file://, so reading a take with fetch() (for transcription) is cross-origin too:
+ * hence the CORS header. <video> playback itself needs none.
+ */
+async function serveWithRange(filePath: string, rangeHeader: string | null): Promise<Response> {
+  const { size } = await fs.stat(filePath);
+  const type = /\.webm$/i.test(filePath) ? 'video/webm' : /\.mkv$/i.test(filePath) ? 'video/x-matroska' : 'video/mp4';
+  const headers: Record<string, string> = {
+    'Content-Type': type,
+    'Accept-Ranges': 'bytes',
+    'Access-Control-Allow-Origin': '*'
+  };
+  const m = rangeHeader ? /^bytes=(\d*)-(\d*)$/.exec(rangeHeader.trim()) : null;
+  if (!m || (m[1] === '' && m[2] === '')) {
+    headers['Content-Length'] = String(size);
+    return new Response(Readable.toWeb(createReadStream(filePath)) as ReadableStream, { status: 200, headers });
+  }
+  let start: number;
+  let end: number;
+  if (m[1] === '') {
+    // Suffix range: the last N bytes
+    start = Math.max(0, size - Number(m[2]));
+    end = size - 1;
+  } else {
+    start = Number(m[1]);
+    end = m[2] === '' ? size - 1 : Math.min(Number(m[2]), size - 1);
+  }
+  if (start >= size || start > end) {
+    return new Response(null, { status: 416, headers: { ...headers, 'Content-Range': `bytes */${size}` } });
+  }
+  headers['Content-Range'] = `bytes ${start}-${end}/${size}`;
+  headers['Content-Length'] = String(end - start + 1);
+  return new Response(Readable.toWeb(createReadStream(filePath, { start, end })) as ReadableStream, { status: 206, headers });
+}
 
 function installMediaProtocol(): void {
-  protocol.handle(MEDIA_SCHEME, (request) => {
+  protocol.handle(MEDIA_SCHEME, async (request) => {
     // Only known recording ids resolve, and only to the take's own file
     const id = decodeURIComponent(new URL(request.url).pathname.replace(/^\//, ''));
     const meta = recordings.get(id);
     if (!meta) return new Response('Not found', { status: 404 });
-    return net.fetch(pathToFileURL(meta.sourcePath ?? meta.path).toString(), { headers: request.headers });
+    try {
+      return await serveWithRange(meta.sourcePath ?? meta.path, request.headers.get('range'));
+    } catch {
+      return new Response('Not found', { status: 404 });
+    }
   });
 }
 
@@ -685,6 +783,8 @@ function registerShortcuts(): void {
   };
   bind('Alt+Shift+P', 'togglePause');
   bind('Alt+Shift+S', 'stop');
+  bind('Alt+Shift+M', 'toggleMute');
+  bind('Alt+Shift+D', 'toggleDraw');
   if (failed.length === 0) return;
   const message = `The shortcut ${failed.join(' and ')} is already used by another app, so it won't work. Use the floating bar or the tray icon to pause and stop.`;
   log('warn', 'main', message);
@@ -710,6 +810,12 @@ async function confirmDiscard(): Promise<boolean> {
 function refreshTray(): void {
   if (!tray) return;
   const recording = state.status === 'recording' || state.status === 'paused';
+  const elapsedSec = recording ? Math.floor(elapsedMs(state) / 1000) : -1;
+  const u = updateStatus();
+  const updateKey = u.kind === 'downloading' ? `${u.kind}:${u.version}:${u.percent}` : u.kind === 'ready' ? `${u.kind}:${u.version}` : u.kind;
+  const trayKey = `${state.status}|${elapsedSec}|${updateKey}`;
+  if (trayKey === lastTrayKey) return;
+  lastTrayKey = trayKey;
   const label =
     state.status === 'idle' ? 'ClipDesk' : `ClipDesk: ${state.status} ${recording ? formatTime(elapsedMs(state)) : ''}`.trim();
   tray.setToolTip(label);
@@ -725,6 +831,8 @@ function refreshTray(): void {
       ...(recording
         ? [
             { label: state.status === 'paused' ? 'Resume  (Alt+Shift+P)' : 'Pause  (Alt+Shift+P)', click: () => sendControl('togglePause') },
+            { label: state.muted ? 'Unmute mic  (Alt+Shift+M)' : 'Mute mic  (Alt+Shift+M)', click: () => sendControl('toggleMute') },
+            { label: state.drawing ? 'Exit pen mode  (Alt+Shift+D)' : 'Draw on screen  (Alt+Shift+D)', click: () => sendControl('toggleDraw') },
             { label: 'Stop and save  (Alt+Shift+S)', click: () => sendControl('stop') },
             { label: 'Discard recording…', click: () => void confirmDiscard().then((yes) => yes && sendControl('cancel')) },
             { type: 'separator' as const }
@@ -1003,10 +1111,35 @@ function registerIpc(): void {
     });
   });
 
+  ipcMain.on('controls:preview', (_e, enabled: boolean) => {
+    previewEnabled = Boolean(enabled);
+    if (recorder && !recorder.isDestroyed()) {
+      recorder.webContents.send('recorder:preview-enabled', previewEnabled);
+    }
+  });
+
+  ipcMain.on('draw:set-active', (_e, active: boolean) => {
+    setDrawActive(Boolean(active));
+  });
+
   ipcMain.on('recorder:preview-frame', (_e, dataUrl: string) => {
-    if (controls && !controls.isDestroyed()) {
+    if (previewEnabled && controls && !controls.isDestroyed()) {
       controls.webContents.send('preview:frame', dataUrl);
     }
+  });
+
+  // Move the visible floating camera bubble window when SmartBubble auto-dodges inside the recording
+  ipcMain.on('recorder:bubble-auto-pos', (_e, pos: { x: number; y: number }) => {
+    if (!cameraBubble || cameraBubble.isDestroyed()) return;
+    if (!Number.isFinite(pos?.x) || !Number.isFinite(pos?.y)) return;
+    const area = targetDisplay().workArea;
+    const b = cameraBubble.getBounds();
+    const pad = 16;
+    const nx = Math.round(area.x + Math.max(0, Math.min(1, pos.x)) * area.width - b.width / 2);
+    const ny = Math.round(area.y + Math.max(0, Math.min(1, pos.y)) * area.height - b.height / 2);
+    const x = Math.max(area.x + pad, Math.min(area.x + area.width - b.width - pad, nx));
+    const y = Math.max(area.y + pad, Math.min(area.y + area.height - b.height - pad, ny));
+    cameraBubble.setBounds({ x, y, width: b.width, height: b.height });
   });
 
   // Live view of the screen from the recorder to the "choose the area" panel, and the picked area back

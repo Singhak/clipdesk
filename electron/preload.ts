@@ -54,7 +54,10 @@ const api = {
   // Floating bar
   setControlsCollapsed: (collapsed: boolean) => ipcRenderer.send('controls:collapsed', collapsed),
   setControlsSize: (size: { width: number; height: number }) => ipcRenderer.send('controls:size', size),
+  setPreviewEnabled: (enabled: boolean) => ipcRenderer.send('controls:preview', enabled),
   onPreviewFrame: (callback: (dataUrl: string) => void) => listen('preview:frame', callback),
+  // Drawing overlay
+  setDrawActive: (active: boolean) => ipcRenderer.send('draw:set-active', active),
 
   // "Choose the area" panel shown before a fixed-area take starts
   onPickerFrame: (callback: (dataUrl: string) => void) => listen('picker:frame', callback),
@@ -81,6 +84,8 @@ const api = {
     onWebcamSize: (callback: (size: 'small' | 'medium' | 'large') => void) => listen('recorder:webcam-size', callback),
     onWebcamToggle: (callback: (enabled: boolean) => void) => listen('recorder:webcam-toggle', callback),
     sendPreviewFrame: (dataUrl: string) => ipcRenderer.send('recorder:preview-frame', dataUrl),
+    onPreviewEnabled: (callback: (enabled: boolean) => void) => listen('recorder:preview-enabled', callback),
+    sendBubbleAutoPos: (pos: { x: number; y: number }) => ipcRenderer.send('recorder:bubble-auto-pos', pos),
     sendPickerFrame: (dataUrl: string) => ipcRenderer.send('recorder:picker-frame', dataUrl),
     onFocus: (callback: (focus: FocusRegion) => void) => listen('recorder:focus', callback),
     beginTake: (extension: RecordingExtension): Promise<void> => ipcRenderer.invoke('recorder:begin', extension),

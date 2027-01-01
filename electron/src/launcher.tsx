@@ -215,7 +215,6 @@ const Launcher: React.FC = () => {
       setRecState(s);
       if (s.status === 'idle') setStarting(false);
     });
-    const id = window.setInterval(() => setNow(Date.now()), 250);
     // Window list goes stale while the launcher sits in the background
     // (and people may have just changed a permission in system settings)
     const onFocus = () => {
@@ -225,10 +224,17 @@ const Launcher: React.FC = () => {
     window.addEventListener('focus', onFocus);
     return () => {
       off();
-      window.clearInterval(id);
       window.removeEventListener('focus', onFocus);
     };
   }, [refresh, checkPermissions]);
+
+  // Only tick the elapsed-time clock while actively recording; avoids 4 re-renders/sec when idle
+  useEffect(() => {
+    if (state.status !== 'recording' && state.status !== 'paused' && state.status !== 'countdown') return;
+    setNow(Date.now());
+    const id = window.setInterval(() => setNow(Date.now()), 250);
+    return () => window.clearInterval(id);
+  }, [state.status]);
 
   // New windows open and close all the time: keep the Windows list fresh while it is on screen
   useEffect(() => {
@@ -494,6 +500,12 @@ const Launcher: React.FC = () => {
         {config.layout === 'widescreen' && (
           <div className="divide-y divide-white/5">
             <Toggle
+              label="Follow mouse (crops to 1.25×)"
+              hint="Off records the full 100% screen. On zooms in slightly to pan with your mouse"
+              checked={!!config.wideFollow}
+              onChange={(wideFollow) => update({ wideFollow })}
+            />
+            <Toggle
               label="Zoom on clicks"
               hint="Punches in where you click, then back to full screen"
               checked={!!config.wideZoom}
@@ -579,6 +591,14 @@ const Launcher: React.FC = () => {
 
       <section className="divide-y divide-white/5">
         <Toggle label="Camera bubble" checked={config.camera} onChange={(camera) => update({ camera })} />
+        {config.camera && (
+          <Toggle
+            label="Smart auto-adjust bubble"
+            hint="Moves away from your cursor/busy corners and shrinks slightly while you work (Widescreen & Portrait)"
+            checked={config.smartBubble ?? true}
+            onChange={(smartBubble) => update({ smartBubble })}
+          />
+        )}
         {config.camera && (
           <div className="flex items-center justify-between gap-3 py-2.5">
             <span className="text-[12px] text-slate-300">Camera position</span>

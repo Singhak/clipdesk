@@ -13,12 +13,16 @@ export interface RecordingConfig {
   mic: boolean;
   /** Show the in-page floating bar (it is part of the page, so it can appear in the video) */
   showControls: boolean;
+  /** 16:9 only: gently zoom (1.25×) and pan with the mouse; off records the full 100% screen */
+  wideFollow?: boolean;
   /** 16:9 only: zoom in on clicks (reels always do) */
   wideZoom?: boolean;
   /** 16:9 only: cursor highlight and click ripples */
   wideMouseFx?: boolean;
   /** Blur or replace what is behind the person in the camera bubble */
   cameraBackground?: CameraBackgroundId;
+  /** Auto-adjust camera bubble position and size based on cursor & screen content */
+  smartBubble?: boolean;
   /** Vertical layouts: the view follows the mouse (default on) */
   followMouse?: boolean;
   /** Vertical layouts: zoom in where you click (default on) */
@@ -45,8 +49,10 @@ export const DEFAULT_CONFIG: RecordingConfig = {
   camera: true,
   mic: true,
   showControls: true,
+  wideFollow: false,
   wideZoom: false,
   wideMouseFx: true,
+  smartBubble: true,
   ...FOLLOW_DEFAULTS
 };
 

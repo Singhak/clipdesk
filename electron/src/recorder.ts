@@ -30,6 +30,7 @@ let compositor: ReelCompositor | null = null;
 let recorder: ReturnType<typeof ExportEngine.startRecordingCanvas> | null = null;
 let stopRender: (() => void) | null = null;
 let finishing = false;
+let previewEnabled = false;
 /** Ends the 'ready' wait (Start pressed, or the take was cancelled) */
 let startNow: (() => void) | null = null;
 const warnings: string[] = [];
@@ -95,9 +96,12 @@ function startRendering(): void {
   const ctx = canvas.getContext('2d', { alpha: false })!;
   const scale = output.width / logical.width;
 
+  const wide = layoutMode === 'widescreen';
+  const thumbW = wide ? 192 : 108;
+  const thumbH = wide ? 108 : 192;
   const thumbCanvas = document.createElement('canvas');
-  thumbCanvas.width = 108;
-  thumbCanvas.height = 192;
+  thumbCanvas.width = thumbW;
+  thumbCanvas.height = thumbH;
   const tCtx = thumbCanvas.getContext('2d', { alpha: false });
   let lastThumbTime = 0;
 
@@ -107,9 +111,9 @@ function startRendering(): void {
     compositor?.render(ctx, logical.width, logical.height, screenSource, cameraSource);
 
     const now = performance.now();
-    if (now - lastThumbTime >= 400 && tCtx) {
+    if (previewEnabled && now - lastThumbTime >= 400 && tCtx) {
       lastThumbTime = now;
-      tCtx.drawImage(canvas, 0, 0, 108, 192);
+      tCtx.drawImage(canvas, 0, 0, thumbW, thumbH);
       reel.recorder.sendPreviewFrame(thumbCanvas.toDataURL('image/jpeg', 0.5));
     }
   });
@@ -122,9 +126,14 @@ function startPickerFrames(): () => void {
   return ExportEngine.startTicker(250, () => {
     const src = screenSource;
     if (!src?.image || src.width === 0) return;
-    pic.width = 960;
-    pic.height = Math.round((960 * src.height) / src.width);
-    pctx.drawImage(src.image, 0, 0, pic.width, pic.height);
+    const nextW = 960;
+    const nextH = Math.round((960 * src.height) / src.width);
+    // Only resize when source aspect changes; reassigning width/height reallocates the backing store every tick
+    if (pic.width !== nextW || pic.height !== nextH) {
+      pic.width = nextW;
+      pic.height = nextH;
+    }
+    pctx.drawImage(src.image, 0, 0, nextW, nextH);
     reel.recorder.sendPickerFrame(pic.toDataURL('image/jpeg', 0.75));
   });
 }
@@ -156,6 +165,13 @@ async function toggleCamera(): Promise<void> {
   webcamConfig.enabled = next;
   compositor?.setOptions({ webcamConfig: { ...webcamConfig } });
   setState({ camera: webcamConfig.enabled });
+}
+
+function toggleMute(): void {
+  if (!micStream) return;
+  const nextMuted = !state.muted;
+  micStream.getAudioTracks().forEach((t) => (t.enabled = !nextMuted));
+  setState({ muted: nextMuted });
 }
 
 async function finish(save: boolean): Promise<void> {
@@ -196,12 +212,16 @@ function onControl(action: ControlAction): void {
   else if (action === 'stop') void finish(true);
   else if (action === 'cancel') void finish(false);
   else if (action === 'toggleCamera') void toggleCamera();
+  else if (action === 'toggleMute') toggleMute();
   else if (action === 'start') startNow?.();
 }
 
 async function main(): Promise<void> {
   reel.recorder.onControl(onControl);
   reel.recorder.onPointer(onPointer);
+  reel.recorder.onPreviewEnabled((enabled) => {
+    previewEnabled = enabled;
+  });
   reel.recorder.onFocus((focus) => compositor?.setOptions({ focus }));
   reel.recorder.onWebcamPos((pos) => {
     webcamConfig.position = pos;
@@ -258,6 +278,7 @@ async function main(): Promise<void> {
     }
   }
   webcamConfig.background = config.cameraBackground ?? 'none';
+  webcamConfig.smartBubble = config.smartBubble ?? true;
   const startSpot = CAMERA_PRESETS.find((p) => p.id === config.cameraPosition);
   if (startSpot) {
     webcamConfig.position = startSpot.pos;
@@ -287,7 +308,7 @@ async function main(): Promise<void> {
     layoutMode: config.layout as LayoutMode,
     focus: fixedArea ? config.focus ?? DEFAULT_FOCUS : null,
     smartFeatures: {
-      followMouse: wide || (config.followMouse ?? true),
+      followMouse: wide ? !!config.wideFollow : (config.followMouse ?? true),
       zoomOnClick: wide ? !!config.wideZoom : config.zoomOnClick ?? true,
       cursorHighlight: wide ? !!config.wideMouseFx : config.mouseFx ?? true,
       blurSideAreas: true,
@@ -295,7 +316,8 @@ async function main(): Promise<void> {
       zoomIntensity: config.zoomIntensity ?? 'deep'
     },
     watermark,
-    webcamConfig: { ...webcamConfig }
+    webcamConfig: { ...webcamConfig },
+    onBubbleAutoMove: (pos) => reel.recorder.sendBubbleAutoPos(pos)
   });
   startRendering();
 

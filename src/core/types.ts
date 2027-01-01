@@ -113,15 +113,15 @@ export type CameraPresetId =
 
 /** Row by row, top-left to bottom-right, so the list renders as a 3x3 grid */
 export const CAMERA_PRESETS: { id: CameraPresetId; label: string; arrow: string; pos: { x: number; y: number } }[] = [
-  { id: 'top_left', label: 'Top left', arrow: '↖', pos: { x: 0.18, y: 0.15 } },
-  { id: 'top_center', label: 'Top center', arrow: '↑', pos: { x: 0.5, y: 0.15 } },
-  { id: 'top_right', label: 'Top right', arrow: '↗', pos: { x: 0.82, y: 0.15 } },
-  { id: 'middle_left', label: 'Middle left', arrow: '←', pos: { x: 0.18, y: 0.5 } },
+  { id: 'top_left', label: 'Top left', arrow: '↖', pos: { x: 0.06, y: 0.08 } },
+  { id: 'top_center', label: 'Top center', arrow: '↑', pos: { x: 0.5, y: 0.08 } },
+  { id: 'top_right', label: 'Top right', arrow: '↗', pos: { x: 0.94, y: 0.08 } },
+  { id: 'middle_left', label: 'Middle left', arrow: '←', pos: { x: 0.06, y: 0.5 } },
   { id: 'center', label: 'Center', arrow: '●', pos: { x: 0.5, y: 0.5 } },
-  { id: 'middle_right', label: 'Middle right', arrow: '→', pos: { x: 0.82, y: 0.5 } },
-  { id: 'bottom_left', label: 'Bottom left', arrow: '↙', pos: { x: 0.18, y: 0.85 } },
-  { id: 'bottom_center', label: 'Bottom center', arrow: '↓', pos: { x: 0.5, y: 0.85 } },
-  { id: 'bottom_right', label: 'Bottom right', arrow: '↘', pos: { x: 0.82, y: 0.85 } }
+  { id: 'middle_right', label: 'Middle right', arrow: '→', pos: { x: 0.94, y: 0.5 } },
+  { id: 'bottom_left', label: 'Bottom left', arrow: '↙', pos: { x: 0.06, y: 0.92 } },
+  { id: 'bottom_center', label: 'Bottom center', arrow: '↓', pos: { x: 0.5, y: 0.92 } },
+  { id: 'bottom_right', label: 'Bottom right', arrow: '↘', pos: { x: 0.94, y: 0.92 } }
 ];
 
 export interface WebcamConfig {
@@ -134,6 +134,8 @@ export interface WebcamConfig {
   scale?: number; // multiplier on the preset size, 0.6 to 1.6, default 1
   /** What shows behind the person in the bubble (on-device segmentation); default none */
   background?: CameraBackgroundId;
+  /** Auto-adjust bubble position (dodge cursor / busy corners) and size for teaching */
+  smartBubble?: boolean;
 }
 
 

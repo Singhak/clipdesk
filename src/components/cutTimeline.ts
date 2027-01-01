@@ -1,5 +1,6 @@
 import {
   EditHistory,
+  MIN_KEEP_SEC,
   MIN_PIECE_SEC,
   addCut,
   cutContaining,
@@ -189,6 +190,23 @@ export class CutTimeline {
     const result = addCut(this.cuts, range, this.duration);
     if (result.ok) this.commit(result.cuts);
     else if (result.reason === 'too-much') this.options.notify?.('That would cut the whole video; at least half a second has to stay.');
+  }
+
+  /**
+   * Adds several cuts as one undo step, e.g. suggested filler-word and pause cuts. Returns how many
+   * seconds of video it removed (0 when nothing changed or it would leave under MIN_KEEP_SEC).
+   */
+  addCuts(ranges: readonly TimeRange[]): number {
+    const before = keptLength(this.cuts, this.duration);
+    const next = normalizeCuts([...this.cuts, ...ranges], this.duration);
+    const after = keptLength(next, this.duration);
+    if (before - after < 1e-6) return 0;
+    if (after < MIN_KEEP_SEC) {
+      this.options.notify?.('That would cut the whole video; at least half a second has to stay.');
+      return 0;
+    }
+    this.commit(next);
+    return before - after;
   }
 
   private cutSelection(): void {

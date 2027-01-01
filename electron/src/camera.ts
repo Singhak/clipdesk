@@ -64,7 +64,20 @@ document.getElementById('btn-cam-settings')?.addEventListener('click', (e) => {
 let isDragging = false;
 let startX = 0;
 let startY = 0;
+let pendingDx = 0;
+let pendingDy = 0;
+let moveRaf = 0;
 const bubbleCard = document.getElementById('bubble-card');
+
+const flushMove = () => {
+  moveRaf = 0;
+  if (pendingDx === 0 && pendingDy === 0) return;
+  const dx = pendingDx;
+  const dy = pendingDy;
+  pendingDx = 0;
+  pendingDy = 0;
+  reel.camera.moveBy({ x: dx, y: dy });
+};
 
 if (bubbleCard) {
   bubbleCard.addEventListener('pointerdown', (e: PointerEvent) => {
@@ -91,12 +104,18 @@ if (bubbleCard) {
     if (dx === 0 && dy === 0) return;
     startX = e.screenX;
     startY = e.screenY;
-    reel.camera.moveBy({ x: dx, y: dy });
+    pendingDx += dx;
+    pendingDy += dy;
+    if (!moveRaf) moveRaf = window.requestAnimationFrame(flushMove);
   });
 
   const onPointerEnd = (e: PointerEvent) => {
     if (isDragging) {
       isDragging = false;
+      if (moveRaf) {
+        window.cancelAnimationFrame(moveRaf);
+        flushMove();
+      }
       try {
         bubbleCard.releasePointerCapture(e.pointerId);
       } catch {

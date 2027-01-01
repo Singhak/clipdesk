@@ -7,6 +7,7 @@ const reel = window.reel;
 let state: RecState = { ...IDLE_STATE };
 let collapsed = false;
 let showPreview = false;
+let isWidePreview = false;
 let confirmDiscard = false;
 
 const icon = {
@@ -14,6 +15,9 @@ const icon = {
   play: '<svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>',
   stop: '<svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>',
   cam: '<svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 10l5-3v10l-5-3z"/><rect x="3" y="6" width="12" height="12" rx="2"/></svg>',
+  mic: '<svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" x2="12" y1="19" y2="22"/></svg>',
+  micOff: '<svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="2" x2="22" y1="2" y2="22"/><path d="M18.89 13.23A7.12 7.12 0 0 0 19 12v-2"/><path d="M5 10v2a7 7 0 0 0 12 5"/><path d="M15 9.34V5a3 3 0 0 0-5.68-1.33"/><path d="M9 9v3a3 3 0 0 0 5.12 2.12"/><line x1="12" x2="12" y1="19" y2="22"/></svg>',
+  pen: '<svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>',
   eye: '<svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>',
   trash: '<svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg>',
   min: '<svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M6 12h12"/></svg>',
@@ -29,10 +33,22 @@ function button(id: string, html: string, label: string, extra = 'bg-white/10 ho
 }
 
 function updateWindowDimensions(): void {
-  const width = collapsed ? 150 : 440;
-  const height = collapsed ? 60 : showPreview ? 280 : 60;
+  const width = collapsed ? 150 : 510;
+  const height = collapsed ? 60 : showPreview ? (isWidePreview ? 200 : 280) : 60;
   reel.setControlsSize({ width, height });
 }
+
+void reel.getConfig().then((cfg) => {
+  isWidePreview = cfg.layout === 'widescreen';
+  const pipImg = document.getElementById('pip-img') as HTMLImageElement | null;
+  if (pipImg) {
+    pipImg.classList.toggle('w-[192px]', isWidePreview);
+    pipImg.classList.toggle('h-[108px]', isWidePreview);
+    pipImg.classList.toggle('w-[108px]', !isWidePreview);
+    pipImg.classList.toggle('h-[192px]', !isWidePreview);
+  }
+  if (showPreview) updateWindowDimensions();
+});
 
 function togglePreview(): void {
   showPreview = !showPreview;
@@ -40,6 +56,7 @@ function togglePreview(): void {
   if (pipContainer) {
     pipContainer.classList.toggle('hidden', !showPreview);
   }
+  reel.setPreviewEnabled(showPreview);
   updateWindowDimensions();
   render();
 }
@@ -84,6 +101,8 @@ function render(): void {
         ? `<span class="w-px h-4.5 bg-white/15"></span>` +
           button('pause', paused ? icon.play : icon.pause, paused ? 'Resume (Alt+Shift+P)' : 'Pause (Alt+Shift+P)') +
           button('stop', `${icon.stop}<span>Stop</span>`, 'Stop and save (Alt+Shift+S)', 'bg-rose-600 hover:bg-rose-500') +
+          button('mute', state.muted ? icon.micOff : icon.mic, state.muted ? 'Unmute mic (Alt+Shift+M)' : 'Mute mic (Alt+Shift+M)', state.muted ? 'bg-amber-500/80 text-black hover:bg-amber-400' : 'bg-white/10 hover:bg-white/20') +
+          button('pen', icon.pen, state.drawing ? 'Exit pen mode (Alt+Shift+D)' : 'Draw on screen (Alt+Shift+D)', state.drawing ? 'bg-indigo-600 text-white shadow-sm' : 'bg-white/10 hover:bg-white/20') +
           button('camera', icon.cam, state.camera ? 'Hide camera' : 'Show camera', state.camera ? 'bg-indigo-500/40 hover:bg-indigo-500/60' : 'bg-white/10 hover:bg-white/20') +
           button('preview', icon.eye, showPreview ? 'Hide live preview' : 'Show live preview', showPreview ? 'bg-indigo-600 text-white shadow-sm' : 'bg-white/10 hover:bg-white/20') +
           button('discard', icon.trash, 'Discard recording')
@@ -102,6 +121,8 @@ function render(): void {
   root.querySelector('#pause')?.addEventListener('click', () => control('togglePause'));
   root.querySelector('#start')?.addEventListener('click', () => control('start'));
   root.querySelector('#stop')?.addEventListener('click', () => control('stop'));
+  root.querySelector('#mute')?.addEventListener('click', () => control('toggleMute'));
+  root.querySelector('#pen')?.addEventListener('click', () => control('toggleDraw'));
   root.querySelector('#camera')?.addEventListener('click', () => control('toggleCamera'));
   root.querySelector('#preview')?.addEventListener('click', () => togglePreview());
   root.querySelector('#discard')?.addEventListener('click', () => {
@@ -139,6 +160,7 @@ function setCollapsed(next: boolean): void {
   collapsed = next;
   if (collapsed && showPreview) {
     showPreview = false;
+    reel.setPreviewEnabled(false);
     document.getElementById('pip-container')?.classList.add('hidden');
   }
   updateWindowDimensions();
@@ -158,7 +180,7 @@ reel.onPreviewFrame((dataUrl) => {
 });
 
 reel.onState((s) => {
-  const changed = s.status !== state.status || s.camera !== state.camera;
+  const changed = s.status !== state.status || s.camera !== state.camera || s.muted !== state.muted || s.drawing !== state.drawing;
   const progressed = s.progress !== state.progress;
   state = s;
   if (state.status !== 'recording' && state.status !== 'paused') confirmDiscard = false;

@@ -241,7 +241,7 @@ export const LiveStudio: React.FC<LiveStudioProps> = ({
         const exportSettings: ExportSettings = {
           format: 'mp4',
           resolution: isWide ? '1920x1080' : '1080x1920',
-          fps: isWide ? 30 : 60,
+          fps: 30,
           layout: layoutMode,
           includeWatermark: !isPro,
           templateId: template.id

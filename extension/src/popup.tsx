@@ -128,13 +128,19 @@ const Popup: React.FC = () => {
     chrome.storage.onChanged.addListener(onChange);
     const unsub = LicenseService.subscribe((info) => setIsPro(info.tier === 'pro'));
     void LicenseService.refresh();
-    const id = window.setInterval(() => setNow(Date.now()), 250);
     return () => {
       chrome.storage.onChanged.removeListener(onChange);
-      window.clearInterval(id);
       unsub();
     };
   }, []);
+
+  // Only tick elapsed time while recording/countdown is active; avoids 4 re-renders/sec when idle
+  useEffect(() => {
+    if (state.status !== 'recording' && state.status !== 'paused' && state.status !== 'countdown' && state.status !== 'saving') return;
+    setNow(Date.now());
+    const id = window.setInterval(() => setNow(Date.now()), 250);
+    return () => window.clearInterval(id);
+  }, [state.status]);
 
   useEffect(() => {
     setStatusSince(Date.now());
@@ -377,6 +383,12 @@ const Popup: React.FC = () => {
         {config.layout === 'widescreen' && (
           <div className="divide-y divide-white/5">
             <Toggle
+              label="Follow mouse (crops to 1.25×)"
+              hint="Off records the full 100% screen. On zooms in slightly to pan with your mouse"
+              checked={!!config.wideFollow}
+              onChange={(wideFollow) => update({ wideFollow })}
+            />
+            <Toggle
               label="Zoom on clicks"
               hint="Punches in where you click, then back to full screen"
               checked={!!config.wideZoom}
@@ -394,6 +406,14 @@ const Popup: React.FC = () => {
 
       <section className="divide-y divide-white/5">
         <Toggle label="Camera bubble" checked={config.camera} onChange={(camera) => update({ camera })} />
+        {config.camera && (
+          <Toggle
+            label="Smart auto-adjust bubble"
+            hint="Moves away from your cursor/busy corners and shrinks slightly while you work"
+            checked={config.smartBubble ?? true}
+            onChange={(smartBubble) => update({ smartBubble })}
+          />
+        )}
         {config.camera && (
           <label className="flex items-center justify-between gap-3 py-2.5">
             <span className="text-[12px] text-slate-300">Camera background</span>

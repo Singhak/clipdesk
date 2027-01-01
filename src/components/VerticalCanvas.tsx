@@ -160,14 +160,18 @@ export const VerticalCanvas: React.FC<VerticalCanvasProps> = ({
         ctx.lineCap = 'round';
         ctx.lineJoin = 'round';
         ctx.strokeStyle = '#ff3b5c';
-        ctx.shadowColor = 'rgba(255, 59, 92, 0.6)';
-        ctx.shadowBlur = 6;
-        ctx.lineWidth = Math.max(3, Math.round(Math.min(logical.width, logical.height) * 0.012));
+        const baseLineW = Math.max(3, Math.round(Math.min(logical.width, logical.height) * 0.012));
         for (const st of strokesRef.current) {
-          ctx.globalAlpha = st.endedAt === null ? 1 : Math.max(0, 1 - (t - st.endedAt) / 4000);
+          const alpha = st.endedAt === null ? 1 : Math.max(0, 1 - (t - st.endedAt) / 4000);
           ctx.beginPath();
           st.points.forEach((pt, i) => (i === 0 ? ctx.moveTo(pt.x, pt.y) : ctx.lineTo(pt.x, pt.y)));
           if (st.points.length === 1) ctx.lineTo(st.points[0].x + 0.1, st.points[0].y);
+          // Layered glow stroke avoids expensive per-frame shadowBlur
+          ctx.globalAlpha = alpha * 0.28;
+          ctx.lineWidth = baseLineW + 6;
+          ctx.stroke();
+          ctx.globalAlpha = alpha;
+          ctx.lineWidth = baseLineW;
           ctx.stroke();
         }
         ctx.restore();

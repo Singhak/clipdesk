@@ -19,6 +19,17 @@ export type WhisperMessage =
 const ctx = self as unknown as DedicatedWorkerGlobalScope;
 const loaded = new Map<string, Promise<Pipeline>>();
 
+// Say which URL a failed download was for; the browser's own "Failed to fetch" doesn't
+const nativeFetch = ctx.fetch.bind(ctx);
+ctx.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
+  try {
+    return await nativeFetch(input, init);
+  } catch (err) {
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+    throw new Error(`${err instanceof Error ? err.message : String(err)} while loading ${url}`);
+  }
+};
+
 function post(msg: WhisperMessage): void {
   ctx.postMessage(msg);
 }

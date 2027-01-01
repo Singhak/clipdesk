@@ -4,6 +4,7 @@ import { FocusRegion, focusToCrop } from './focusRegion';
 import { LayoutAgent } from './layoutAgent';
 import { FrameSource } from './frameSource';
 import { CameraBackgroundProcessor } from './cameraBackground';
+import { SmartBubbleController } from './smartBubble';
 import { CameraState, LayoutMode, SmartFeatures, TemplateConfig, WebcamConfig } from './types';
 
 /** Widescreen rest zoom while follow-mouse is on: enough crop slack to pan, still mostly the full screen. */
@@ -16,7 +17,8 @@ export interface CompositorOptions {
   watermark: boolean;
   webcamConfig?: WebcamConfig;
   cameraOnly?: boolean;
-  /** A hand-picked 9:16 crop (dynamic crop only). Replaces cursor following; clicks still zoom in. */
+  /** Optional callback when SmartBubble auto-shifts to a new corner (for syncing OS overlay bubble) */
+  onBubbleAutoMove?: (pos: { x: number; y: number }) => void;
   focus?: FocusRegion | null;
   brandTitle?: string;
   creatorHandle?: string;
@@ -38,12 +40,15 @@ export class ReelCompositor {
   private zoom!: ZoomEngine;
   private cursor = { x: 960, y: 540 };
   private lastClick: { x: number; y: number } | null = null;
+  private lastActivityAt = 0;
   private sourceSize = { width: 1920, height: 1080 };
   /** Created the first time a camera background is picked; the model then stays loaded */
   private cameraBackground: CameraBackgroundProcessor | null = null;
+  private smartBubble = new SmartBubbleController();
 
   constructor(opts: CompositorOptions) {
     this.opts = opts;
+    this.smartBubble.onTargetChange = (pos) => this.opts.onBubbleAutoMove?.(pos);
     this.buildEngines();
   }
 
@@ -64,6 +69,9 @@ export class ReelCompositor {
   public setOptions(patch: Partial<CompositorOptions>): void {
     const prev = this.opts;
     this.opts = { ...prev, ...patch };
+    if (patch.webcamConfig?.position && patch.webcamConfig.position !== prev.webcamConfig?.position) {
+      this.smartBubble.syncManualPosition(patch.webcamConfig.position);
+    }
     if (
       this.opts.template !== prev.template ||
       this.opts.smartFeatures.smoothCameraDamping !== prev.smartFeatures.smoothCameraDamping
@@ -80,12 +88,16 @@ export class ReelCompositor {
 
   /** Cursor position in source pixels */
   public setCursor(x: number, y: number): void {
+    if (Math.abs(x - this.cursor.x) > 4 || Math.abs(y - this.cursor.y) > 4) {
+      this.lastActivityAt = performance.now();
+    }
     this.cursor = { x, y };
   }
 
   /** A click in source pixels: moves the cursor there, centers camera, and triggers snappy zoom */
   public click(x: number, y: number): void {
     this.cursor = { x, y };
+    this.lastActivityAt = performance.now();
     if (!this.opts.smartFeatures.zoomOnClick) {
       if (this.opts.smartFeatures.cursorHighlight) this.zoom.addHalo(x, y);
       return;
@@ -158,6 +170,28 @@ export class ReelCompositor {
       this.cameraBackground.setBackground(background);
       cam = this.cameraBackground.process(cam, now);
     }
+    let activeWebcamConfig = webcamConfig;
+    if (webcamConfig?.enabled && webcamConfig.smartBubble) {
+      const adjusted = this.smartBubble.update({
+        now,
+        layoutMode,
+        canvasWidth: width,
+        canvasHeight: height,
+        source: image,
+        sourceWidth: sw,
+        sourceHeight: sh,
+        camera,
+        cursorSource: this.cursor,
+        lastActivityAt: this.lastActivityAt,
+        baseConfig: webcamConfig
+      });
+      activeWebcamConfig = {
+        ...webcamConfig,
+        position: adjusted.position,
+        scale: adjusted.scale
+      };
+    }
+
     const webcamImage = cam?.image ?? null;
     LayoutAgent.renderFrame(layoutMode, {
       mode: layoutMode,
@@ -177,7 +211,7 @@ export class ReelCompositor {
       webcamSource: webcamImage,
       webcamWidth: cam?.width,
       webcamHeight: cam?.height,
-      webcamConfig,
+      webcamConfig: activeWebcamConfig,
       cameraOnly
     });
 
